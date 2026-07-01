@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tema base; a UI real é definida via Jetpack Compose (dynamic color / Material3). -->
+    <style name="Theme.HandGesture" parent="android:Theme.Material.NoActionBar" />
+</resources>
