@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Coração centralizado na área segura do ícone adaptativo -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,74.5C54,74.5 36,62 31,52.5C27.5,45.8 30,38 37,37C42,36.3 46,39 48,42C50,39 54,36.3 59,37C66,38 68.5,45.8 65,52.5C60,62 54,74.5 54,74.5Z" />
+    <!-- Traçado de ECG sobre o coração -->
+    <path
+        android:strokeColor="#B71C2B"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M34,52 L44,52 L47,45 L51,58 L55,49 L57,52 L72,52" />
+</vector>
