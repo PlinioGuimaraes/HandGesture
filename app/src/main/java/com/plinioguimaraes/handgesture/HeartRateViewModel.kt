@@ -12,15 +12,21 @@ enum class MeasurementPhase { IDLE, CALIBRATING, MEASURING, NO_SENSOR }
 /**
  * Estado observável pela UI.
  *
- * @param waveform amostras filtradas recentes para desenhar a forma de onda
+ * @param heartWaveform amostras filtradas recentes do sinal cardíaco
+ * @param respWaveform  amostras filtradas recentes do sinal respiratório
  */
 data class HeartRateUiState(
     val phase: MeasurementPhase = MeasurementPhase.IDLE,
     val bpm: Int = 0,
-    val confidence: Float = 0f,
+    val bpmConfidence: Float = 0f,
     val beatCount: Int = 0,
     val lastBeatAtMs: Long = 0L,
-    val waveform: List<Float> = emptyList(),
+    val rpm: Int = 0,
+    val rpmConfidence: Float = 0f,
+    val breathCount: Int = 0,
+    val lastBreathAtMs: Long = 0L,
+    val heartWaveform: List<Float> = emptyList(),
+    val respWaveform: List<Float> = emptyList(),
 )
 
 class HeartRateViewModel(app: Application) : AndroidViewModel(app) {
@@ -28,7 +34,8 @@ class HeartRateViewModel(app: Application) : AndroidViewModel(app) {
     private val _uiState = MutableStateFlow(HeartRateUiState())
     val uiState: StateFlow<HeartRateUiState> = _uiState.asStateFlow()
 
-    private val waveform = ArrayDeque<Float>(WAVEFORM_SIZE)
+    private val heartWaveform = ArrayDeque<Float>(WAVEFORM_SIZE)
+    private val respWaveform = ArrayDeque<Float>(RESP_WAVEFORM_SIZE)
 
     private val sensorManager = HeartRateSensorManager(app) { sample ->
         onSample(sample)
@@ -46,7 +53,8 @@ class HeartRateViewModel(app: Application) : AndroidViewModel(app) {
             _uiState.value = _uiState.value.copy(phase = MeasurementPhase.NO_SENSOR)
             return
         }
-        waveform.clear()
+        heartWaveform.clear()
+        respWaveform.clear()
         _uiState.value = HeartRateUiState(phase = MeasurementPhase.CALIBRATING)
         sensorManager.start()
     }
@@ -56,24 +64,34 @@ class HeartRateViewModel(app: Application) : AndroidViewModel(app) {
         _uiState.value = _uiState.value.copy(phase = MeasurementPhase.IDLE)
     }
 
-    private fun onSample(sample: DetectorSample) {
+    private fun onSample(sample: BioSample) {
         val current = _uiState.value
         if (current.phase == MeasurementPhase.IDLE || current.phase == MeasurementPhase.NO_SENSOR) return
 
-        // Atualiza a forma de onda (buffer circular).
-        waveform.addLast(sample.filtered)
-        while (waveform.size > WAVEFORM_SIZE) waveform.removeFirst()
+        val heart = sample.heart
+        val resp = sample.respiration
 
-        // Sai da calibração assim que o detector começa a entregar sinal filtrado.
-        val phase = if (sample.filtered != 0f) MeasurementPhase.MEASURING else current.phase
+        // Atualiza as formas de onda (buffers circulares).
+        heartWaveform.addLast(heart.filtered)
+        while (heartWaveform.size > WAVEFORM_SIZE) heartWaveform.removeFirst()
+        respWaveform.addLast(resp.filtered)
+        while (respWaveform.size > RESP_WAVEFORM_SIZE) respWaveform.removeFirst()
+
+        // Sai da calibração assim que o detector começa a entregar sinal.
+        val phase = if (heart.filtered != 0f) MeasurementPhase.MEASURING else current.phase
 
         _uiState.value = current.copy(
             phase = phase,
-            bpm = if (sample.confidence > 0f) sample.bpm.toInt() else current.bpm,
-            confidence = sample.confidence,
-            beatCount = if (sample.beat) current.beatCount + 1 else current.beatCount,
-            lastBeatAtMs = if (sample.beat) System.currentTimeMillis() else current.lastBeatAtMs,
-            waveform = waveform.toList(),
+            bpm = if (heart.confidence > 0f) heart.bpm.toInt() else current.bpm,
+            bpmConfidence = heart.confidence,
+            beatCount = if (heart.beat) current.beatCount + 1 else current.beatCount,
+            lastBeatAtMs = if (heart.beat) System.currentTimeMillis() else current.lastBeatAtMs,
+            rpm = if (resp.confidence > 0f) resp.rpm.toInt() else current.rpm,
+            rpmConfidence = resp.confidence,
+            breathCount = if (resp.breath) current.breathCount + 1 else current.breathCount,
+            lastBreathAtMs = if (resp.breath) System.currentTimeMillis() else current.lastBreathAtMs,
+            heartWaveform = heartWaveform.toList(),
+            respWaveform = respWaveform.toList(),
         )
     }
 
@@ -84,5 +102,6 @@ class HeartRateViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val WAVEFORM_SIZE = 200
+        private const val RESP_WAVEFORM_SIZE = 300
     }
 }

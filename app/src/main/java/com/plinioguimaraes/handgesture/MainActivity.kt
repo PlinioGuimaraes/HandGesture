@@ -9,8 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,11 +20,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -44,15 +43,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.plinioguimaraes.handgesture.ui.theme.BreathBlue
 import com.plinioguimaraes.handgesture.ui.theme.HandGestureTheme
 import com.plinioguimaraes.handgesture.ui.theme.HeartRed
 import com.plinioguimaraes.handgesture.ui.theme.MutedText
@@ -93,53 +93,77 @@ fun HeartRateScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Spacer(Modifier.height(8.dp))
         Text(
-            text = "Monitor de Batimentos",
-            style = MaterialTheme.typography.headlineSmall,
+            text = "Monitor de Biometria",
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Text(
-            text = "Usando o acelerômetro do celular",
-            style = MaterialTheme.typography.bodyMedium,
+            text = "Batimentos e respiração pelo acelerômetro",
+            style = MaterialTheme.typography.bodySmall,
             color = MutedText,
         )
 
-        BeatingHeart(bpm = state.bpm, lastBeatAtMs = state.lastBeatAtMs)
+        // O próprio coração é o botão de iniciar/parar.
+        BeatingHeart(
+            bpm = state.bpm,
+            lastBeatAtMs = state.lastBeatAtMs,
+            enabled = state.phase != MeasurementPhase.NO_SENSOR,
+            onToggle = { viewModel.toggleMeasuring() },
+        )
+        Text(
+            text = if (measuring) "Toque no coração para parar" else "Toque no coração para iniciar",
+            style = MaterialTheme.typography.labelMedium,
+            color = MutedText,
+        )
 
-        StatusBlock(state = state)
+        StatusLine(state = state)
 
-        WaveformCard(waveform = state.waveform)
+        MetricCard(
+            emoji = "❤️",
+            title = "Batimentos",
+            value = state.bpm,
+            unit = "BPM",
+            count = state.beatCount,
+            countLabel = "batidas",
+            confidence = state.bpmConfidence,
+            waveform = state.heartWaveform,
+            color = HeartRed,
+        )
+
+        MetricCard(
+            emoji = "🫁",
+            title = "Respiração",
+            value = state.rpm,
+            unit = "rpm",
+            count = state.breathCount,
+            countLabel = "ciclos",
+            confidence = state.rpmConfidence,
+            waveform = state.respWaveform,
+            color = BreathBlue,
+        )
+
+        // Instruções só aparecem em repouso, para não gerar rolagem ao medir.
+        if (state.phase == MeasurementPhase.IDLE || state.phase == MeasurementPhase.NO_SENSOR) {
+            InstructionsCard()
+        }
 
         Spacer(Modifier.height(4.dp))
-
-        InstructionsCard()
-
-        Button(
-            onClick = { viewModel.toggleMeasuring() },
-            enabled = state.phase != MeasurementPhase.NO_SENSOR,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = HeartRed),
-        ) {
-            Text(
-                text = if (measuring) "Parar medição" else "Iniciar medição",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun BeatingHeart(bpm: Int, lastBeatAtMs: Long) {
+private fun BeatingHeart(
+    bpm: Int,
+    lastBeatAtMs: Long,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+) {
     // Cada batimento detectado dispara uma pulsação da escala do coração.
     var scale by remember { mutableFloatStateOf(1f) }
     val animatedScale by animateFloatAsState(
@@ -155,107 +179,155 @@ private fun BeatingHeart(bpm: Int, lastBeatAtMs: Long) {
         }
     }
 
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(220.dp)) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(180.dp)
+            .clickable(enabled = enabled) { onToggle() },
+    ) {
         Icon(
             imageVector = Icons.Filled.Favorite,
-            contentDescription = "Coração",
+            contentDescription = "Iniciar ou parar a medição",
             tint = HeartRed,
             modifier = Modifier
-                .size(200.dp)
+                .size(170.dp)
                 .graphicsLayer(scaleX = animatedScale, scaleY = animatedScale),
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 text = if (bpm > 0) "$bpm" else "--",
-                fontSize = 64.sp,
+                fontSize = 56.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
             )
-            Text(text = "BPM", fontSize = 18.sp, color = Color.White)
+            Text(text = "BPM", fontSize = 16.sp, color = Color.White)
         }
     }
 }
 
 @Composable
-private fun StatusBlock(state: HeartRateUiState) {
-    val (message, showConfidence) = when (state.phase) {
-        MeasurementPhase.IDLE -> "Toque em iniciar e apoie o celular no peito" to false
-        MeasurementPhase.NO_SENSOR -> "Este dispositivo não possui acelerômetro" to false
-        MeasurementPhase.CALIBRATING -> "Calibrando o sensor…" to false
+private fun StatusLine(state: HeartRateUiState) {
+    val message = when (state.phase) {
+        MeasurementPhase.IDLE -> "Apoie o celular no peito e toque no coração"
+        MeasurementPhase.NO_SENSOR -> "Este dispositivo não possui acelerômetro"
+        MeasurementPhase.CALIBRATING -> "Calibrando o sensor…"
         MeasurementPhase.MEASURING ->
-            if (state.confidence <= 0f) "Fique parado, detectando batimentos…" to false
-            else "Medindo — batimentos detectados: ${state.beatCount}" to true
+            if (state.bpmConfidence <= 0f && state.rpmConfidence <= 0f) "Fique parado, detectando…"
+            else "Medindo — mantenha-se imóvel"
     }
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MutedText,
+        textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MutedText,
-            textAlign = TextAlign.Center,
-        )
-        if (showConfidence) {
-            Spacer(Modifier.height(10.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("Confiança", color = MutedText, fontSize = 13.sp)
-                LinearProgressIndicator(
-                    progress = { state.confidence },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp),
-                    color = HeartRed,
-                    trackColor = MaterialTheme.colorScheme.surface,
-                )
-                Text("${(state.confidence * 100).toInt()}%", color = MutedText, fontSize = 13.sp)
-            }
-        }
-    }
+    )
 }
 
 @Composable
-private fun WaveformCard(waveform: List<Float>) {
+private fun MetricCard(
+    emoji: String,
+    title: String,
+    value: Int,
+    unit: String,
+    count: Int,
+    countLabel: String,
+    confidence: Float,
+    waveform: List<Float>,
+    color: Color,
+) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(120.dp),
+        modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         shape = RoundedCornerShape(16.dp),
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-            if (waveform.size < 2) return@Canvas
-
-            // Normaliza pela amplitude máxima para preencher a altura.
-            val maxAbs = (waveform.maxOfOrNull { abs(it) } ?: 1f).coerceAtLeast(1e-3f)
-            val midY = size.height / 2f
-            val stepX = size.width / (waveform.size - 1)
-
-            val path = Path()
-            waveform.forEachIndexed { i, v ->
-                val x = i * stepX
-                val y = midY - (v / maxAbs) * (size.height / 2f) * 0.9f
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        "$emoji  $title",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        "$count $countLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MutedText,
+                    )
+                }
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = if (value > 0) "$value" else "--",
+                        fontSize = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = color,
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = unit,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MutedText,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
             }
 
-            // Linha central de referência.
-            drawLine(
-                color = MutedText.copy(alpha = 0.25f),
-                start = Offset(0f, midY),
-                end = Offset(size.width, midY),
-                strokeWidth = 1f,
+            Waveform(
+                waveform = waveform,
+                color = color,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp),
             )
-            drawPath(
-                path = path,
-                color = HeartRed,
-                style = Stroke(width = 3f, cap = StrokeCap.Round),
+
+            LinearProgressIndicator(
+                progress = { confidence },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp),
+                color = color,
+                trackColor = MaterialTheme.colorScheme.background,
             )
         }
+    }
+}
+
+@Composable
+private fun Waveform(waveform: List<Float>, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        if (waveform.size < 2) return@Canvas
+
+        // Normaliza pela amplitude máxima para preencher a altura.
+        val maxAbs = (waveform.maxOfOrNull { abs(it) } ?: 1f).coerceAtLeast(1e-3f)
+        val midY = size.height / 2f
+        val stepX = size.width / (waveform.size - 1)
+
+        val path = Path()
+        waveform.forEachIndexed { i, v ->
+            val x = i * stepX
+            val y = midY - (v / maxAbs) * (size.height / 2f) * 0.9f
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+
+        drawLine(
+            color = MutedText.copy(alpha = 0.25f),
+            start = Offset(0f, midY),
+            end = Offset(size.width, midY),
+            strokeWidth = 1f,
+        )
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = 3f, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -276,8 +348,9 @@ private fun InstructionsCard() {
             Text(
                 "1. Deite-se ou fique em repouso.\n" +
                     "2. Apoie o celular sobre o centro do peito, com a tela para cima.\n" +
-                    "3. Respire normalmente e fique parado por alguns segundos.\n" +
-                    "4. O acelerômetro capta os micromovimentos de cada batimento.",
+                    "3. Toque no coração e fique imóvel, respirando normalmente.\n" +
+                    "4. O acelerômetro capta os batimentos (movimento rápido) e a " +
+                    "respiração (movimento lento do tórax).",
                 style = MaterialTheme.typography.bodySmall,
                 color = MutedText,
             )

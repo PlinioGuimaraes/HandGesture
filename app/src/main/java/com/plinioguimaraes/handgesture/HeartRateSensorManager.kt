@@ -7,16 +7,25 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 
 /**
- * Encapsula o acesso ao acelerômetro e conecta as amostras ao
- * [HeartRateDetector].
+ * Amostra combinada de biometria: batimentos + respiração, obtidos do mesmo
+ * fluxo do acelerômetro em bandas de frequência diferentes.
+ */
+data class BioSample(
+    val heart: DetectorSample,
+    val respiration: RespirationSample,
+)
+
+/**
+ * Encapsula o acesso ao acelerômetro e conecta as amostras aos detectores de
+ * batimentos ([HeartRateDetector]) e de respiração ([RespirationDetector]).
  *
  * Ao iniciar, mede a taxa de amostragem real do sensor durante uma breve
  * calibração (as taxas nominais do Android são apenas sugestões) e só então
- * cria o detector com a frequência correta para o projeto dos filtros.
+ * cria os detectores com a frequência correta para o projeto dos filtros.
  */
 class HeartRateSensorManager(
     context: Context,
-    private val onSample: (DetectorSample) -> Unit,
+    private val onSample: (BioSample) -> Unit,
 ) : SensorEventListener {
 
     private val sensorManager =
@@ -26,7 +35,8 @@ class HeartRateSensorManager(
 
     val hasAccelerometer: Boolean get() = accelerometer != null
 
-    private var detector: HeartRateDetector? = null
+    private var heartDetector: HeartRateDetector? = null
+    private var respirationDetector: RespirationDetector? = null
 
     // Calibração da taxa de amostragem.
     private var calibrating = true
@@ -45,7 +55,8 @@ class HeartRateSensorManager(
     }
 
     private fun reset() {
-        detector = null
+        heartDetector = null
+        respirationDetector = null
         calibrating = true
         calibrationCount = 0
         firstTimeNanos = 0L
@@ -54,7 +65,10 @@ class HeartRateSensorManager(
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
 
-        val magnitude = HeartRateDetector.magnitude(event.values[0], event.values[1], event.values[2])
+        val x = event.values[0]
+        val y = event.values[1]
+        val z = event.values[2]
+        val magnitude = HeartRateDetector.magnitude(x, y, z)
         val time = event.timestamp
 
         if (calibrating) {
@@ -62,22 +76,26 @@ class HeartRateSensorManager(
             calibrationCount++
             val elapsed = time - firstTimeNanos
             if (calibrationCount >= CALIBRATION_MIN_SAMPLES && elapsed > 0) {
-                val sampleRate = calibrationCount * 1_000_000_000.0 / elapsed
-                detector = HeartRateDetector(sampleRate.coerceIn(20.0, 200.0))
+                val sampleRate = (calibrationCount * 1_000_000_000.0 / elapsed).coerceIn(20.0, 200.0)
+                heartDetector = HeartRateDetector(sampleRate)
+                respirationDetector = RespirationDetector(sampleRate)
                 calibrating = false
             } else {
-                onSample(DetectorSample(0f, false, 0f, 0f))
+                onSample(BioSample(EMPTY_HEART, EMPTY_RESP))
                 return
             }
         }
 
-        val result = detector?.addSample(magnitude, time) ?: return
-        onSample(result)
+        val heart = heartDetector?.addSample(magnitude, time) ?: return
+        val respiration = respirationDetector?.addSample(x, y, z, time) ?: return
+        onSample(BioSample(heart, respiration))
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) { /* não usado */ }
 
     companion object {
         private const val CALIBRATION_MIN_SAMPLES = 40
+        private val EMPTY_HEART = DetectorSample(0f, false, 0f, 0f)
+        private val EMPTY_RESP = RespirationSample(0f, false, 0f, 0f)
     }
 }
